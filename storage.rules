@@ -14,7 +14,7 @@ service firebase.storage {
       allow read: if isOwner() || isPrimaryAdmin();
       allow create: if isOwner()
         && request.resource.size <= 10 * 1024 * 1024
-        && request.resource.contentType.matches('image/(jpeg|png|webp)');
+        && request.resource.contentType.matches('image/(jpeg|png|webp|heic|heif|avif)');
       allow update: if false;
       allow delete: if isOwner() || isPrimaryAdmin();
     }

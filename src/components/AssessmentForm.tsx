@@ -148,11 +148,36 @@ const TREATMENT_OPTIONS = [
 
 const STORAGE_KEY = 'vershante_diagnostic_progress_v2';
 const MAX_PHOTO_SIZE = 10 * 1024 * 1024;
+const PHOTO_CONTENT_TYPES: Record<string, string> = {
+  jpg: 'image/jpeg',
+  jpeg: 'image/jpeg',
+  png: 'image/png',
+  webp: 'image/webp',
+  heic: 'image/heic',
+  heif: 'image/heif',
+  avif: 'image/avif'
+};
+const ACCEPTED_PHOTO_TYPES = new Set(Object.values(PHOTO_CONTENT_TYPES));
+const PHOTO_EXTENSIONS: Record<string, string> = {
+  'image/jpeg': 'jpg',
+  'image/png': 'png',
+  'image/webp': 'webp',
+  'image/heic': 'heic',
+  'image/heif': 'heif',
+  'image/avif': 'avif'
+};
 const PHOTO_SLOTS: { id: AssessmentPhotoSide; label: string }[] = [
   { id: 'front', label: 'Front-facing bare skin photo' },
   { id: 'left', label: 'Left side profile' },
   { id: 'right', label: 'Right side profile' }
 ];
+
+const getPhotoContentType = (file: File) => {
+  const declaredType = file.type.toLowerCase();
+  if (ACCEPTED_PHOTO_TYPES.has(declaredType)) return declaredType;
+  const extension = file.name.split('.').pop()?.toLowerCase() || '';
+  return PHOTO_CONTENT_TYPES[extension] || null;
+};
 
 export default function AssessmentForm({ onComplete }: {
   onComplete: (data: AssessmentData) => void | Promise<void>;
@@ -263,8 +288,8 @@ export default function AssessmentForm({ onComplete }: {
 
   const handlePhotoChange = (side: AssessmentPhotoSide, file?: File) => {
     if (!file) return;
-    if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
-      toast.error('Choose a JPG, PNG, or WebP image.');
+    if (!getPhotoContentType(file)) {
+      toast.error('Choose a JPG, PNG, WebP, HEIC, HEIF, or AVIF image.');
       return;
     }
     if (file.size > MAX_PHOTO_SIZE) {
@@ -299,19 +324,15 @@ export default function AssessmentForm({ onComplete }: {
       if (ownerId) {
         const storage = getStorage();
         const uploadBatchId = crypto.randomUUID();
-        const extensions: Record<string, string> = {
-          'image/jpeg': 'jpg',
-          'image/png': 'png',
-          'image/webp': 'webp'
-        };
         for (const [side, file] of Object.entries(photoFiles) as [AssessmentPhotoSide, File][]) {
-          const extension = extensions[file.type];
-          if (!extension || file.size > MAX_PHOTO_SIZE) {
-            throw new Error('Choose JPG, PNG, or WebP photos no larger than 10 MB each.');
+          const contentType = getPhotoContentType(file);
+          const extension = contentType ? PHOTO_EXTENSIONS[contentType] : null;
+          if (!contentType || !extension || file.size > MAX_PHOTO_SIZE) {
+            throw new Error('Choose a supported image no larger than 10 MB.');
           }
           const photoRef = ref(storage, `users/${ownerId}/assessments/${uploadBatchId}/${side}.${extension}`);
           uploadedPhotoRefs.push(photoRef);
-          await uploadBytes(photoRef, file, { contentType: file.type });
+          await uploadBytes(photoRef, file, { contentType });
           uploadedPhotos[side] = { storagePath: photoRef.fullPath };
         }
       }
@@ -974,7 +995,7 @@ export default function AssessmentForm({ onComplete }: {
               <div className="space-y-6">
                 <div className="space-y-2">
                   <h2 className="text-2xl sm:text-3xl font-serif text-brand-slate italic leading-tight tracking-tight">Image Submission</h2>
-                  <p className="text-brand-moss/80 font-light">Upload JPG, PNG, or WebP photos (up to 10 MB each). Natural light, no filters or makeup.</p>
+                  <p className="text-brand-moss/80 font-light">Upload JPG, PNG, WebP, HEIC, HEIF, or AVIF photos (up to 10 MB each). Natural light, no filters or makeup.</p>
                 </div>
                 {!user ? (
                   <div className="rounded-2xl border border-brand-sand bg-brand-cream/60 p-5 space-y-3">
@@ -998,7 +1019,7 @@ export default function AssessmentForm({ onComplete }: {
                       <input
                         id={`assessment-photo-${id}`}
                         type="file"
-                        accept="image/jpeg,image/png,image/webp"
+                        accept="image/jpeg,image/png,image/webp,image/heic,image/heif,image/avif,.heic,.heif,.avif"
                         disabled={!user}
                         onChange={event => {
                           handlePhotoChange(id, event.currentTarget.files?.[0]);
