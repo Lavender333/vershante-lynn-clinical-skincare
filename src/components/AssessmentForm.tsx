@@ -1,8 +1,12 @@
 import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { ChevronRight, ChevronLeft, Check, Sparkles, Brain, FlaskConical, Save } from 'lucide-react';
+import { ChevronRight, ChevronLeft, Check, Sparkles, Brain, FlaskConical, Save, X } from 'lucide-react';
 import { cn } from '../lib/utils';
-import { AssessmentData } from '../types';
+import { AssessmentData, AssessmentPhotoSide } from '../types';
+import { auth } from '../lib/firebase';
+import { GoogleAuthProvider, onAuthStateChanged, signInWithPopup } from 'firebase/auth';
+import { deleteObject, getStorage, ref, uploadBytes, type StorageReference } from 'firebase/storage';
+import { toast } from 'sonner';
 
 const STEPS = [
   { id: 'clientInfo', title: 'SECTION 1 — CLIENT INFORMATION' },
@@ -143,9 +147,21 @@ const TREATMENT_OPTIONS = [
 ];
 
 const STORAGE_KEY = 'vershante_diagnostic_progress_v2';
+const MAX_PHOTO_SIZE = 10 * 1024 * 1024;
+const PHOTO_SLOTS: { id: AssessmentPhotoSide; label: string }[] = [
+  { id: 'front', label: 'Front-facing bare skin photo' },
+  { id: 'left', label: 'Left side profile' },
+  { id: 'right', label: 'Right side profile' }
+];
 
-export default function AssessmentForm({ onComplete }: { onComplete: (data: AssessmentData) => void }) {
+export default function AssessmentForm({ onComplete }: {
+  onComplete: (data: AssessmentData) => void | Promise<void>;
+}) {
   const [currentStep, setCurrentStep] = useState(0);
+  const [photoFiles, setPhotoFiles] = useState<Partial<Record<AssessmentPhotoSide, File>>>({});
+  const [user, setUser] = useState(auth.currentUser);
+  const [signInLoading, setSignInLoading] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
   const [formData, setFormData] = useState<AssessmentData>({
     fullName: '',
     preferredName: '',
@@ -216,6 +232,8 @@ export default function AssessmentForm({ onComplete }: { onComplete: (data: Asse
 
   const [hasRestored, setHasRestored] = useState(false);
 
+  useEffect(() => onAuthStateChanged(auth, setUser), []);
+
   useEffect(() => {
     const saved = localStorage.getItem(STORAGE_KEY);
     if (saved) {
@@ -238,6 +256,79 @@ export default function AssessmentForm({ onComplete }: { onComplete: (data: Asse
       }));
     }
   }, [formData, currentStep, hasRestored]);
+
+  useEffect(() => {
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }, [currentStep]);
+
+  const handlePhotoChange = (side: AssessmentPhotoSide, file?: File) => {
+    if (!file) return;
+    if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
+      toast.error('Choose a JPG, PNG, or WebP image.');
+      return;
+    }
+    if (file.size > MAX_PHOTO_SIZE) {
+      toast.error('Each photo must be 10 MB or smaller.');
+      return;
+    }
+    setPhotoFiles(current => ({ ...current, [side]: file }));
+  };
+
+  const handleSignIn = async () => {
+    setSignInLoading(true);
+    try {
+      await signInWithPopup(auth, new GoogleAuthProvider());
+    } catch (error) {
+      console.error('Photo upload sign-in failed:', error);
+      toast.error('Unable to sign in. Please try again before uploading photos.');
+    } finally {
+      setSignInLoading(false);
+    }
+  };
+
+  const handleSubmit = async () => {
+    if (Object.keys(photoFiles).length > 0 && !auth.currentUser) {
+      toast.error('Sign in before submitting assessment photos.');
+      return;
+    }
+    setSubmitting(true);
+    const uploadedPhotoRefs: StorageReference[] = [];
+    try {
+      const uploadedPhotos: NonNullable<AssessmentData['photos']> = {};
+      const ownerId = auth.currentUser?.uid;
+      if (ownerId) {
+        const storage = getStorage();
+        const uploadBatchId = crypto.randomUUID();
+        const extensions: Record<string, string> = {
+          'image/jpeg': 'jpg',
+          'image/png': 'png',
+          'image/webp': 'webp'
+        };
+        for (const [side, file] of Object.entries(photoFiles) as [AssessmentPhotoSide, File][]) {
+          const extension = extensions[file.type];
+          if (!extension || file.size > MAX_PHOTO_SIZE) {
+            throw new Error('Choose JPG, PNG, or WebP photos no larger than 10 MB each.');
+          }
+          const photoRef = ref(storage, `users/${ownerId}/assessments/${uploadBatchId}/${side}.${extension}`);
+          uploadedPhotoRefs.push(photoRef);
+          await uploadBytes(photoRef, file, { contentType: file.type });
+          uploadedPhotos[side] = { storagePath: photoRef.fullPath };
+        }
+      }
+
+      await onComplete({
+        ...formData,
+        ...(Object.keys(uploadedPhotos).length > 0 ? { photos: uploadedPhotos } : {})
+      });
+      localStorage.removeItem(STORAGE_KEY);
+    } catch (error) {
+      console.error('Assessment submission failed:', error);
+      await Promise.allSettled(uploadedPhotoRefs.map(photoRef => deleteObject(photoRef)));
+      toast.error('Your assessment could not be submitted. Your progress is saved; please try again.');
+    } finally {
+      setSubmitting(false);
+    }
+  };
 
   const handleStepFeedback = (feedback: string) => {
     setFormData(prev => ({
@@ -301,7 +392,7 @@ export default function AssessmentForm({ onComplete }: { onComplete: (data: Asse
   };
 
   return (
-    <div className="max-w-2xl mx-auto bg-white/80 backdrop-blur-sm p-8 rounded-3xl shadow-xl border border-brand-sand relative overflow-hidden">
+    <div className="max-w-2xl mx-auto bg-white/80 backdrop-blur-sm p-4 sm:p-6 md:p-8 rounded-3xl shadow-xl border border-brand-sand relative overflow-hidden">
       <div className="absolute top-0 right-0 p-4 opacity-10">
         <FlaskConical size={120} />
       </div>
@@ -310,6 +401,9 @@ export default function AssessmentForm({ onComplete }: { onComplete: (data: Asse
         <span className="text-[10px] uppercase tracking-[0.4em] font-black text-brand-terracotta/60">
           Intelligence Protocol: Step {currentStep + 1} of {STEPS.length}
         </span>
+        <p className="mt-2 text-[9px] uppercase tracking-widest font-bold text-brand-moss/70">
+          {STEPS[currentStep].title}
+        </p>
         <motion.div
           initial={{ opacity: 0 }}
           animate={{ opacity: hasRestored ? [0, 1, 0] : 0 }}
@@ -321,12 +415,12 @@ export default function AssessmentForm({ onComplete }: { onComplete: (data: Asse
         </motion.div>
       </div>
 
-      <div className="flex justify-between mb-12 overflow-x-auto pb-4 gap-3">
+      <div className="flex justify-between mb-8 sm:mb-12 gap-1 sm:gap-3">
         {STEPS.map((step, idx) => (
-          <div key={step.id} className="flex flex-col items-center gap-2 min-w-[6rem]">
+          <div key={step.id} className="flex flex-col items-center gap-2 min-w-6">
             <div
               className={cn(
-                'w-9 h-9 rounded-full flex items-center justify-center border-2 transition-all duration-500',
+                'w-4 h-4 sm:w-9 sm:h-9 rounded-full flex items-center justify-center border-2 text-[8px] sm:text-xs transition-all duration-500 shrink-0',
                 idx === currentStep ? 'border-brand-terracotta bg-brand-terracotta text-white' :
                 idx < currentStep ? 'border-brand-moss bg-brand-moss text-white' : 'border-brand-sand text-brand-sand'
               )}
@@ -334,12 +428,6 @@ export default function AssessmentForm({ onComplete }: { onComplete: (data: Asse
             >
               {idx < currentStep ? <Check size={16} /> : idx + 1}
             </div>
-            <span className={cn(
-              'text-[9px] uppercase tracking-widest font-bold text-center w-full',
-              idx === currentStep ? 'text-brand-slate' : idx < currentStep ? 'text-brand-moss' : 'text-brand-sand/60'
-            )}>
-              {step.title}
-            </span>
           </div>
         ))}
       </div>
@@ -885,8 +973,58 @@ export default function AssessmentForm({ onComplete }: { onComplete: (data: Asse
             {currentStep === 8 && (
               <div className="space-y-6">
                 <div className="space-y-2">
-                  <h2 className="text-3xl font-serif text-brand-slate italic leading-tight tracking-tight">Image Submission</h2>
-                  <p className="text-brand-moss/80 font-light">Provide visual context with natural-light images. No filters or makeup.</p>
+                  <h2 className="text-2xl sm:text-3xl font-serif text-brand-slate italic leading-tight tracking-tight">Image Submission</h2>
+                  <p className="text-brand-moss/80 font-light">Upload JPG, PNG, or WebP photos (up to 10 MB each). Natural light, no filters or makeup.</p>
+                </div>
+                {!user ? (
+                  <div className="rounded-2xl border border-brand-sand bg-brand-cream/60 p-5 space-y-3">
+                    <p className="text-sm text-brand-slate/80">Sign in to securely attach photos to your client profile.</p>
+                    <button
+                      type="button"
+                      onClick={handleSignIn}
+                      disabled={signInLoading}
+                      className="w-full sm:w-auto bg-brand-moss text-white px-5 py-3 rounded-full text-[10px] uppercase tracking-widest font-bold disabled:opacity-50"
+                    >
+                      {signInLoading ? 'Signing In…' : 'Sign In to Upload Photos'}
+                    </button>
+                  </div>
+                ) : (
+                  <p className="text-xs text-brand-moss/70">Photos are securely uploaded and linked to your signed-in profile when you submit the assessment.</p>
+                )}
+                <div className="grid gap-5 sm:grid-cols-2">
+                  {PHOTO_SLOTS.map(({ id, label }) => (
+                    <div key={id} className="space-y-2 rounded-2xl border border-brand-sand bg-brand-cream/40 p-4">
+                      <label htmlFor={`assessment-photo-${id}`} className="text-[10px] uppercase tracking-widest font-bold text-brand-moss">{label}</label>
+                      <input
+                        id={`assessment-photo-${id}`}
+                        type="file"
+                        accept="image/jpeg,image/png,image/webp"
+                        disabled={!user}
+                        onChange={event => {
+                          handlePhotoChange(id, event.currentTarget.files?.[0]);
+                          event.currentTarget.value = '';
+                        }}
+                        className="block w-full min-w-0 text-xs text-brand-moss file:mr-3 file:rounded-full file:border-0 file:bg-brand-moss file:px-4 file:py-2 file:text-[10px] file:font-bold file:uppercase file:tracking-widest file:text-white disabled:opacity-40"
+                      />
+                      {photoFiles[id] && (
+                        <div className="flex items-center justify-between gap-2 text-xs text-brand-slate">
+                          <span className="min-w-0 truncate">{photoFiles[id]?.name}</span>
+                          <button
+                            type="button"
+                            onClick={() => setPhotoFiles(current => {
+                              const next = { ...current };
+                              delete next[id];
+                              return next;
+                            })}
+                            aria-label={`Remove ${label}`}
+                            className="shrink-0 text-brand-terracotta hover:text-brand-slate"
+                          >
+                            <X size={15} />
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  ))}
                 </div>
                 <div className="space-y-5">
                   <div className="space-y-1">
@@ -958,27 +1096,25 @@ export default function AssessmentForm({ onComplete }: { onComplete: (data: Asse
         <button
           onClick={prevStep}
           disabled={currentStep === 0}
-          className="flex items-center gap-2 text-brand-moss disabled:opacity-30 transition-opacity uppercase text-[10px] tracking-widest font-bold"
+          className="flex items-center gap-2 text-brand-moss disabled:opacity-30 transition-opacity uppercase text-[10px] tracking-widest font-bold shrink-0"
         >
           <ChevronLeft size={16} />
           Back
         </button>
         {currentStep === STEPS.length - 1 ? (
           <button
-            onClick={() => {
-              localStorage.removeItem(STORAGE_KEY);
-              onComplete(formData);
-            }}
-            className="bg-brand-moss text-white px-8 py-3 rounded-full hover:bg-brand-slate transition-colors flex items-center gap-2 uppercase text-[10px] tracking-widest font-bold shadow-lg shadow-brand-moss/20"
+            onClick={handleSubmit}
+            disabled={submitting}
+            className="bg-brand-moss text-white px-4 sm:px-8 py-3 rounded-full hover:bg-brand-slate transition-colors flex items-center gap-2 uppercase text-[10px] tracking-widest font-bold shadow-lg shadow-brand-moss/20 disabled:opacity-50"
           >
-            Submit Intelligence
+            {submitting ? 'Submitting…' : 'Submit Intelligence'}
             <Sparkles size={16} />
           </button>
         ) : (
           <button
             onClick={nextStep}
             disabled={!isStepValid()}
-            className="bg-brand-moss text-white px-8 py-3 rounded-full hover:bg-brand-slate transition-colors flex items-center gap-2 disabled:opacity-30 uppercase text-[10px] tracking-widest font-bold shadow-lg shadow-brand-moss/20"
+            className="bg-brand-moss text-white px-4 sm:px-8 py-3 rounded-full hover:bg-brand-slate transition-colors flex items-center gap-2 disabled:opacity-30 uppercase text-[10px] tracking-widest font-bold shadow-lg shadow-brand-moss/20"
           >
             Next Step
             <ChevronRight size={16} />

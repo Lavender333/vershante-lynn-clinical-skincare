@@ -55,7 +55,8 @@ import {
   ResponsiveContainer, 
   Legend 
 } from 'recharts';
-import { AssessmentData } from '../types';
+import { AssessmentData, AssessmentPhotoSide } from '../types';
+import { getBlob, getStorage, ref } from 'firebase/storage';
 import { motion, AnimatePresence } from 'motion/react';
 import { Link } from 'react-router-dom';
 import { cn } from '../lib/utils';
@@ -70,6 +71,7 @@ export default function ClientDashboard() {
   const [loading, setLoading] = useState(!auth.currentUser);
   const [records, setRecords] = useState<AssessmentRecord[]>([]);
   const [selectedRecord, setSelectedRecord] = useState<AssessmentRecord | null>(null);
+  const [profilePhotos, setProfilePhotos] = useState<Partial<Record<AssessmentPhotoSide, string>>>({});
   
   // Profile Editing State
   const [isEditingProfile, setIsEditingProfile] = useState(false);
@@ -114,6 +116,45 @@ export default function ClientDashboard() {
       return unsubscribe;
     }
   }, [user]);
+
+  useEffect(() => {
+    let cancelled = false;
+    const objectUrls: string[] = [];
+    setProfilePhotos({});
+
+    const photos = selectedRecord?.photos;
+    if (!photos || !user) return;
+
+    const loadPhotos = async () => {
+      const entries = Object.entries(photos) as [AssessmentPhotoSide, NonNullable<AssessmentData['photos']>[AssessmentPhotoSide]][];
+      const loaded = await Promise.all(entries.map(async ([side, photo]) => {
+        if (!photo) return null;
+        const blob = await getBlob(ref(getStorage(), photo.storagePath));
+        const url = URL.createObjectURL(blob);
+        if (cancelled) {
+          URL.revokeObjectURL(url);
+          return null;
+        }
+        objectUrls.push(url);
+        return [side, url] as const;
+      }));
+      if (!cancelled) {
+        setProfilePhotos(Object.fromEntries(loaded.filter((photo): photo is NonNullable<typeof photo> => photo !== null)));
+      }
+    };
+
+    void loadPhotos().catch(error => {
+      if (!cancelled) {
+        console.error('Unable to load assessment photos:', error);
+        toast.error('Unable to load your assessment photos. Please refresh and try again.');
+      }
+    });
+
+    return () => {
+      cancelled = true;
+      objectUrls.forEach(URL.revokeObjectURL);
+    };
+  }, [selectedRecord?.id, selectedRecord?.photos, user]);
 
   const formatAuthError = (error: any) => {
     if (error?.code === 'auth/unauthorized-domain') {
@@ -698,6 +739,28 @@ export default function ClientDashboard() {
                         </div>
 
                         <div className="space-y-8">
+                            {Object.keys(profilePhotos).length > 0 && (
+                                <section className="space-y-3">
+                                    <h4 className="text-[10px] uppercase tracking-widest font-bold text-brand-moss">Assessment Photos</h4>
+                                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+                                        {([
+                                          ['front', 'Front'],
+                                          ['left', 'Left profile'],
+                                          ['right', 'Right profile']
+                                        ] as [AssessmentPhotoSide, string][]).map(([side, label]) => profilePhotos[side] && (
+                                          <figure key={side} className="min-w-0">
+                                            <img
+                                              src={profilePhotos[side]}
+                                              alt={`${label} assessment photo`}
+                                              className="w-full aspect-square rounded-xl object-cover border border-brand-sand"
+                                            />
+                                            <figcaption className="mt-1 text-[9px] text-brand-moss/70 truncate">{label}</figcaption>
+                                          </figure>
+                                        ))}
+                                    </div>
+                                </section>
+                            )}
+
                             {selectedRecord.clinicalResponse && (
                                 <div className="bg-brand-moss text-white p-6 rounded-2xl shadow-lg border border-brand-moss/20 ring-4 ring-brand-moss/5 section-pulse">
                                     <div className="flex items-center gap-2 mb-4">

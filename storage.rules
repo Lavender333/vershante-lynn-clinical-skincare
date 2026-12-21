@@ -1,0 +1,22 @@
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+    match /users/{userId}/assessments/{assessmentId}/{fileName} {
+      function isOwner() {
+        return request.auth != null && request.auth.uid == userId;
+      }
+
+      function isPrimaryAdmin() {
+        return request.auth != null
+          && request.auth.token.email == 'antoinetteqwilliams@gmail.com';
+      }
+
+      allow read: if isOwner() || isPrimaryAdmin();
+      allow create: if isOwner()
+        && request.resource.size <= 10 * 1024 * 1024
+        && request.resource.contentType.matches('image/(jpeg|png|webp)');
+      allow update: if false;
+      allow delete: if isOwner() || isPrimaryAdmin();
+    }
+  }
+}

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { motion } from 'motion/react';
 import { Link } from 'react-router-dom';
 import { ArrowRight, Brain, Calendar, Check, ArrowLeft } from 'lucide-react';
@@ -39,6 +39,10 @@ export default function SkinIntelligenceScreening() {
     email: '',
     phone: '',
   });
+
+  useEffect(() => {
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }, [step, currentQuestion]);
 
   const questions = [
     {
@@ -280,7 +284,7 @@ export default function SkinIntelligenceScreening() {
         <motion.section
           initial={{ opacity: 0, y: 20 }}
           animate={{ opacity: 1, y: 0 }}
-          className="max-w-6xl mx-auto px-6 py-16"
+          className="max-w-6xl mx-auto px-4 sm:px-6 py-12 sm:py-16"
         >
           <div className="grid lg:grid-cols-[1fr_0.85fr] gap-12 items-center">
             <div className="space-y-8 text-center lg:text-left">
@@ -291,7 +295,7 @@ export default function SkinIntelligenceScreening() {
               </span>
             </div>
 
-            <h1 className="text-5xl md:text-6xl font-serif text-brand-slate italic leading-tight">
+            <h1 className="text-3xl sm:text-5xl md:text-6xl font-serif text-brand-slate italic leading-tight">
               Start Your Skin <br />
               <span className="text-brand-terracotta not-italic font-sans font-black uppercase tracking-tighter">
                 Intelligence Screening™
@@ -350,7 +354,7 @@ export default function SkinIntelligenceScreening() {
         <motion.section
           initial={{ opacity: 0, y: 20 }}
           animate={{ opacity: 1, y: 0 }}
-          className="max-w-2xl mx-auto px-6 py-12"
+          className="max-w-2xl mx-auto px-4 sm:px-6 py-10 sm:py-12"
         >
           <div className="space-y-12">
             {/* Progress Bar */}
@@ -378,7 +382,7 @@ export default function SkinIntelligenceScreening() {
             {/* Question */}
             <div className="space-y-8">
               <div className="space-y-3">
-                <h2 className="text-3xl md:text-4xl font-serif text-brand-slate italic">
+                <h2 className="text-2xl sm:text-3xl md:text-4xl font-serif text-brand-slate italic">
                   {question.title}
                 </h2>
                 <p className="text-sm text-brand-moss/60 font-light italic">
@@ -418,7 +422,7 @@ export default function SkinIntelligenceScreening() {
                         }}
                         className="w-5 h-5 accent-brand-terracotta cursor-pointer"
                       />
-                      <span className="text-base text-brand-slate font-light">{option}</span>
+                      <span className="min-w-0 text-sm sm:text-base text-brand-slate font-light">{option}</span>
                       {isSelected && (
                         <Check size={18} className="ml-auto text-brand-terracotta" />
                       )}
@@ -429,7 +433,7 @@ export default function SkinIntelligenceScreening() {
             </div>
 
             {/* Navigation */}
-            <div className="flex gap-4 pt-12">
+            <div className="flex gap-3 sm:gap-4 pt-8 sm:pt-12">
               <motion.button
                 whileHover={{ scale: 1.02 }}
                 whileTap={{ scale: 0.98 }}
@@ -440,7 +444,7 @@ export default function SkinIntelligenceScreening() {
                     setStep('intro');
                   }
                 }}
-                className="px-8 py-4 rounded-full border-2 border-brand-sand/50 text-brand-slate font-bold uppercase tracking-widest hover:border-brand-sand transition-all"
+                className="px-4 sm:px-8 py-4 rounded-full border-2 border-brand-sand/50 text-[10px] sm:text-xs text-brand-slate font-bold uppercase tracking-widest hover:border-brand-sand transition-all shrink-0"
               >
                 Back
               </motion.button>
@@ -448,7 +452,7 @@ export default function SkinIntelligenceScreening() {
                 whileHover={{ scale: 1.02 }}
                 whileTap={{ scale: 0.98 }}
                 onClick={handleNextQuestion}
-                className="flex-1 px-8 py-4 rounded-full bg-brand-moss text-white font-bold uppercase tracking-widest hover:bg-brand-slate transition-all shadow-lg"
+                className="flex-1 min-w-0 px-3 sm:px-8 py-4 rounded-full bg-brand-moss text-white text-[10px] sm:text-xs font-bold uppercase tracking-widest hover:bg-brand-slate transition-all shadow-lg"
               >
                 {currentQuestion === questions.length - 1 ? 'Continue to Contact' : 'Continue'}
               </motion.button>
@@ -461,11 +465,11 @@ export default function SkinIntelligenceScreening() {
         <motion.section
           initial={{ opacity: 0, y: 20 }}
           animate={{ opacity: 1, y: 0 }}
-          className="max-w-2xl mx-auto px-6 py-12"
+          className="max-w-2xl mx-auto px-4 sm:px-6 py-10 sm:py-12"
         >
           <div className="space-y-12">
             <div className="text-center space-y-4">
-              <h2 className="text-4xl font-serif text-brand-slate italic">
+              <h2 className="text-3xl sm:text-4xl font-serif text-brand-slate italic">
                 Where should we send your Skin <br />
                 <span className="text-brand-terracotta not-italic font-sans font-black uppercase tracking-tighter">
                   Intelligence Overview
@@ -543,12 +547,12 @@ export default function SkinIntelligenceScreening() {
         <motion.section
           initial={{ opacity: 0, y: 20 }}
           animate={{ opacity: 1, y: 0 }}
-          className="max-w-3xl mx-auto px-6 py-12"
+          className="max-w-3xl mx-auto px-4 sm:px-6 py-10 sm:py-12"
         >
           <div className="space-y-16">
             {/* Header */}
             <div className="text-center space-y-4">
-              <h1 className="text-5xl md:text-6xl font-serif text-brand-slate italic">
+              <h1 className="text-3xl sm:text-5xl md:text-6xl font-serif text-brand-slate italic">
                 Your Skin Intelligence <br />
                 <span className="text-brand-terracotta not-italic font-sans font-black uppercase tracking-tighter">
                   Overview
@@ -589,7 +593,7 @@ export default function SkinIntelligenceScreening() {
 
             {/* Next Step Section */}
             <div className="space-y-8">
-              <h2 className="text-3xl font-serif text-brand-slate italic">
+              <h2 className="text-2xl sm:text-3xl font-serif text-brand-slate italic">
                 Your Next Step: Skin Intelligence <br />
                 <span className="text-brand-terracotta not-italic font-sans font-black uppercase tracking-tighter">
                   Assessment™

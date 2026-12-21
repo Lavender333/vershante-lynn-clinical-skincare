@@ -54,6 +54,12 @@ export interface BlogPost {
   updatedAt?: any;
 }
 
+export type AssessmentPhotoSide = 'front' | 'left' | 'right';
+
+export interface AssessmentPhoto {
+  storagePath: string;
+}
+
 export interface AssessmentData {
   id?: string; // Document ID (assigned by Firestore after creation)
   fullName: string;
@@ -109,6 +115,7 @@ export interface AssessmentData {
   frontPhotoNotes: string;
   leftPhotoNotes: string;
   rightPhotoNotes: string;
+  photos?: Partial<Record<AssessmentPhotoSide, AssessmentPhoto>>;
   primaryIntent: string;
   clinicalFocus: string[]; // Postpartum, Menopause, Hyperpigmentation
   stepFeedback?: Record<string, string>;
