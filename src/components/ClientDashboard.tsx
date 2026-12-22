@@ -109,12 +109,13 @@ export default function ClientDashboard() {
           ...doc.data()
         })) as AssessmentRecord[];
         setRecords(data);
-        if (data.length > 0 && !selectedRecord) {
-            setSelectedRecord(data[0]);
-        }
+        // Reflect server-side removals while keeping the currently selected assessment.
+        setSelectedRecord(previous => data.find(record => record.id === previous?.id) || data[0] || null);
       });
       return unsubscribe;
     }
+    setRecords([]);
+    setSelectedRecord(null);
   }, [user]);
 
   useEffect(() => {
@@ -739,7 +740,7 @@ export default function ClientDashboard() {
                         </div>
 
                         <div className="space-y-8">
-                            {Object.keys(profilePhotos).length > 0 && (
+                            {selectedRecord.photos && Object.keys(selectedRecord.photos).some(side => !!profilePhotos[side as AssessmentPhotoSide]) && (
                                 <section className="space-y-3">
                                     <h4 className="text-[10px] uppercase tracking-widest font-bold text-brand-moss">Assessment Photos</h4>
                                     <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
@@ -747,7 +748,7 @@ export default function ClientDashboard() {
                                           ['front', 'Front'],
                                           ['left', 'Left profile'],
                                           ['right', 'Right profile']
-                                        ] as [AssessmentPhotoSide, string][]).map(([side, label]) => profilePhotos[side] && (
+                                        ] as [AssessmentPhotoSide, string][]).map(([side, label]) => selectedRecord.photos?.[side] && profilePhotos[side] && (
                                           <figure key={side} className="min-w-0">
                                             <img
                                               src={profilePhotos[side]}

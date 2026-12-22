@@ -56,7 +56,7 @@ import {
   BookOpen
 } from 'lucide-react';
 import { toast } from 'sonner';
-import { AssessmentData, BlogPost, ContactMessage, EventPost, OperatingHours } from '../types';
+import { AssessmentData, AssessmentPhotoSide, BlogPost, ContactMessage, EventPost, OperatingHours } from '../types';
 import { motion, AnimatePresence } from 'motion/react';
 import { cn } from '../lib/utils';
 import { deleteJournalPostFromApi, fetchJournalPosts, saveJournalPostToApi } from '../lib/journalApi';
@@ -172,6 +172,17 @@ export default function AdminDashboard() {
   const remoteBlogPostsRef = useRef<BlogPost[]>([]);
   const sharedBlogPostsRef = useRef<BlogPost[]>([]);
   const [selectedRecord, setSelectedRecord] = useState<AssessmentRecord | null>(null);
+  const selectedAssessmentPhotos = selectedRecord
+    ? (records.find(record => record.id === selectedRecord.id) || selectedRecord).photos
+    : undefined;
+  const handlePhotosDeleted = (assessmentId: string, sides: AssessmentPhotoSide[]) => {
+    setRecords(previous => previous.map(record => {
+      if (record.id !== assessmentId) return record;
+      const photos = { ...record.photos };
+      for (const side of sides) delete photos[side];
+      return { ...record, photos };
+    }));
+  };
   const [authMode, setAuthMode] = useState<'login' | 'register'>('login');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -2417,7 +2428,7 @@ export default function AdminDashboard() {
                 </button>
               </div>
 
-              {selectedRecord.photos && <AssessmentPhotoGallery key={selectedRecord.id} assessmentId={selectedRecord.id} photos={selectedRecord.photos} />}
+              {selectedAssessmentPhotos && <AssessmentPhotoGallery key={selectedRecord.id} assessmentId={selectedRecord.id} photos={selectedAssessmentPhotos} onDeleted={sides => handlePhotosDeleted(selectedRecord.id, sides)} />}
 
               <div className="grid md:grid-cols-2 gap-8 mb-12">
                 <div className="bg-brand-sand/10 p-6 rounded-3xl space-y-4">
