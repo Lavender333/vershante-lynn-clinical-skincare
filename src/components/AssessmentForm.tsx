@@ -5,7 +5,7 @@ import { cn } from '../lib/utils';
 import { AssessmentData, AssessmentPhotoSide } from '../types';
 import { auth } from '../lib/firebase';
 import { GoogleAuthProvider, onAuthStateChanged, signInWithPopup } from 'firebase/auth';
-import { deleteObject, getStorage, ref, uploadBytes, type StorageReference } from 'firebase/storage';
+import { prepareAssessmentPhoto, type PreparedAssessmentPhotos } from '../lib/assessmentPhotos';
 import { toast } from 'sonner';
 
 const STEPS = [
@@ -158,14 +158,6 @@ const PHOTO_CONTENT_TYPES: Record<string, string> = {
   avif: 'image/avif'
 };
 const ACCEPTED_PHOTO_TYPES = new Set(Object.values(PHOTO_CONTENT_TYPES));
-const PHOTO_EXTENSIONS: Record<string, string> = {
-  'image/jpeg': 'jpg',
-  'image/png': 'png',
-  'image/webp': 'webp',
-  'image/heic': 'heic',
-  'image/heif': 'heif',
-  'image/avif': 'avif'
-};
 const PHOTO_SLOTS: { id: AssessmentPhotoSide; label: string }[] = [
   { id: 'front', label: 'Front-facing bare skin photo' },
   { id: 'left', label: 'Left side profile' },
@@ -180,10 +172,11 @@ const getPhotoContentType = (file: File) => {
 };
 
 export default function AssessmentForm({ onComplete }: {
-  onComplete: (data: AssessmentData) => void | Promise<void>;
+  onComplete: (data: AssessmentData, photos: PreparedAssessmentPhotos) => void | Promise<void>;
 }) {
   const [currentStep, setCurrentStep] = useState(0);
-  const [photoFiles, setPhotoFiles] = useState<Partial<Record<AssessmentPhotoSide, File>>>({});
+  const [photoFiles, setPhotoFiles] = useState<PreparedAssessmentPhotos>({});
+  const [preparingPhoto, setPreparingPhoto] = useState(false);
   const [user, setUser] = useState(auth.currentUser);
   const [signInLoading, setSignInLoading] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -286,7 +279,7 @@ export default function AssessmentForm({ onComplete }: {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }, [currentStep]);
 
-  const handlePhotoChange = (side: AssessmentPhotoSide, file?: File) => {
+  const handlePhotoChange = async (side: AssessmentPhotoSide, file?: File) => {
     if (!file) return;
     if (!getPhotoContentType(file)) {
       toast.error('Choose a JPG, PNG, WebP, HEIC, HEIF, or AVIF image.');
@@ -296,7 +289,15 @@ export default function AssessmentForm({ onComplete }: {
       toast.error('Each photo must be 10 MB or smaller.');
       return;
     }
-    setPhotoFiles(current => ({ ...current, [side]: file }));
+    setPreparingPhoto(true);
+    try {
+      const prepared = await prepareAssessmentPhoto(file);
+      setPhotoFiles(current => ({ ...current, [side]: prepared }));
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Could not prepare this photo. Try another image.');
+    } finally {
+      setPreparingPhoto(false);
+    }
   };
 
   const handleSignIn = async () => {
@@ -316,36 +317,22 @@ export default function AssessmentForm({ onComplete }: {
       toast.error('Sign in before submitting assessment photos.');
       return;
     }
+    if (preparingPhoto) return;
     setSubmitting(true);
-    const uploadedPhotoRefs: StorageReference[] = [];
     try {
-      const uploadedPhotos: NonNullable<AssessmentData['photos']> = {};
-      const ownerId = auth.currentUser?.uid;
-      if (ownerId) {
-        const storage = getStorage();
-        const uploadBatchId = crypto.randomUUID();
-        for (const [side, file] of Object.entries(photoFiles) as [AssessmentPhotoSide, File][]) {
-          const contentType = getPhotoContentType(file);
-          const extension = contentType ? PHOTO_EXTENSIONS[contentType] : null;
-          if (!contentType || !extension || file.size > MAX_PHOTO_SIZE) {
-            throw new Error('Choose a supported image no larger than 10 MB.');
-          }
-          const photoRef = ref(storage, `users/${ownerId}/assessments/${uploadBatchId}/${side}.${extension}`);
-          uploadedPhotoRefs.push(photoRef);
-          await uploadBytes(photoRef, file, { contentType });
-          uploadedPhotos[side] = { storagePath: photoRef.fullPath };
-        }
+      await onComplete(formData, photoFiles);
+      try {
+        localStorage.removeItem(STORAGE_KEY);
+      } catch {
+        // Submission has already succeeded; clearing the local draft is best effort.
       }
-
-      await onComplete({
-        ...formData,
-        ...(Object.keys(uploadedPhotos).length > 0 ? { photos: uploadedPhotos } : {})
-      });
-      localStorage.removeItem(STORAGE_KEY);
     } catch (error) {
       console.error('Assessment submission failed:', error);
-      await Promise.allSettled(uploadedPhotoRefs.map(photoRef => deleteObject(photoRef)));
-      toast.error('Your assessment could not be submitted. Your progress is saved; please try again.');
+      const code = (error as { code?: string })?.code;
+      const description = code === 'permission-denied' ? 'Sign in again or contact the studio for help.'
+        : code === 'resource-exhausted' ? 'The service has reached its usage limit. Please try again later.'
+        : 'Your assessment answers are saved on this device. Keep this page open to retain selected photos.';
+      toast.error('Your assessment could not be submitted.', { description });
     } finally {
       setSubmitting(false);
     }
@@ -1010,8 +997,9 @@ export default function AssessmentForm({ onComplete }: {
                     </button>
                   </div>
                 ) : (
-                  <p className="text-xs text-brand-moss/70">Photos are securely uploaded and linked to your signed-in profile when you submit the assessment.</p>
+                  <p className="text-xs text-brand-moss/70">Photos are optimized on your device and privately saved with your assessment when you submit.</p>
                 )}
+                {preparingPhoto && <p role="status" className="text-sm text-brand-moss">Preparing your photo…</p>}
                 <div className="grid gap-5 sm:grid-cols-2">
                   {PHOTO_SLOTS.map(({ id, label }) => (
                     <div key={id} className="space-y-2 rounded-2xl border border-brand-sand bg-brand-cream/40 p-4">
@@ -1020,9 +1008,9 @@ export default function AssessmentForm({ onComplete }: {
                         id={`assessment-photo-${id}`}
                         type="file"
                         accept="image/jpeg,image/png,image/webp,image/heic,image/heif,image/avif,.heic,.heif,.avif"
-                        disabled={!user}
+                        disabled={!user || preparingPhoto || submitting}
                         onChange={event => {
-                          handlePhotoChange(id, event.currentTarget.files?.[0]);
+                          void handlePhotoChange(id, event.currentTarget.files?.[0]);
                           event.currentTarget.value = '';
                         }}
                         className="block w-full min-w-0 text-xs text-brand-moss file:mr-3 file:rounded-full file:border-0 file:bg-brand-moss file:px-4 file:py-2 file:text-[10px] file:font-bold file:uppercase file:tracking-widest file:text-white disabled:opacity-40"
@@ -1125,7 +1113,7 @@ export default function AssessmentForm({ onComplete }: {
         {currentStep === STEPS.length - 1 ? (
           <button
             onClick={handleSubmit}
-            disabled={submitting}
+            disabled={submitting || preparingPhoto}
             className="bg-brand-moss text-white px-4 sm:px-8 py-3 rounded-full hover:bg-brand-slate transition-colors flex items-center gap-2 uppercase text-[10px] tracking-widest font-bold shadow-lg shadow-brand-moss/20 disabled:opacity-50"
           >
             {submitting ? 'Submitting…' : 'Submit Intelligence'}
@@ -1134,7 +1122,7 @@ export default function AssessmentForm({ onComplete }: {
         ) : (
           <button
             onClick={nextStep}
-            disabled={!isStepValid()}
+            disabled={!isStepValid() || preparingPhoto}
             className="bg-brand-moss text-white px-4 sm:px-8 py-3 rounded-full hover:bg-brand-slate transition-colors flex items-center gap-2 disabled:opacity-30 uppercase text-[10px] tracking-widest font-bold shadow-lg shadow-brand-moss/20"
           >
             Next Step
