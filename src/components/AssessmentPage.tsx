@@ -21,6 +21,7 @@ export default function AssessmentPage() {
   const [searchParams] = useSearchParams();
   const startsWithBooking = searchParams.get('step') === 'booking';
   const [flowStep, setFlowStep] = useState<FlowStep>(startsWithBooking ? 'booking' : 'assessment');
+  const [assessmentStep, setAssessmentStep] = useState(0);
   const [loading, setLoading] = useState(false);
   const [assessmentId, setAssessmentId] = useState<string | null>(null);
   const [data, setData] = useState<AssessmentData | null>(null);
@@ -213,7 +214,8 @@ export default function AssessmentPage() {
               className="space-y-12"
             >
               <div className="max-w-2xl mx-auto text-center space-y-4">
-                <h1 className="text-5xl font-serif text-brand-slate italic">Skin Intelligence Assessment™</h1>
+                <h1 className={cn("font-serif text-brand-slate italic", assessmentStep === 0 ? "text-3xl sm:text-5xl" : "text-xl sm:text-2xl")}>Skin Intelligence Assessment™</h1>
+                {assessmentStep === 0 && (<>
                 <p className="text-brand-moss/80 font-semibold">Comprehensive Skin Analysis & Corrective Strategy Intake</p>
 
                 <div className="max-w-3xl mx-auto text-brand-slate/70 text-base leading-relaxed text-left">
@@ -249,11 +251,12 @@ export default function AssessmentPage() {
                     If you choose to move forward with one of the corrective program offerings within 7 days of your assessment, you will receive a $25 credit toward your treatment plan or service.
                   </p>
                 </div>
+              </>)}
               </div>
               
-              <AssessmentForm onComplete={handleAssessmentComplete} />
+              <AssessmentForm onComplete={handleAssessmentComplete} onStepChange={setAssessmentStep} />
               
-              <div className="max-w-xl mx-auto text-center mt-12 bg-white/50 p-8 rounded-[2rem] border border-brand-sand">
+              {assessmentStep === 0 && <div className="max-w-xl mx-auto text-center mt-12 bg-white/50 p-8 rounded-[2rem] border border-brand-sand">
                 <h3 className="text-[10px] uppercase tracking-[0.3em] font-bold text-brand-moss mb-4">What happens next?</h3>
                 <div className="grid grid-cols-2 gap-8 text-left">
                   <div className="space-y-2">
@@ -275,7 +278,7 @@ export default function AssessmentPage() {
                     </p>
                   </div>
                 </div>
-              </div>
+              </div>}
             </motion.div>
           )}
 
