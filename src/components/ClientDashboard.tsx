@@ -56,7 +56,7 @@ import {
   Legend 
 } from 'recharts';
 import { AssessmentData, AssessmentPhotoSide } from '../types';
-import { getBlob, getStorage, ref } from 'firebase/storage';
+import { loadAssessmentPhoto } from '../lib/assessmentPhotos';
 import { motion, AnimatePresence } from 'motion/react';
 import { Link } from 'react-router-dom';
 import { cn } from '../lib/utils';
@@ -129,7 +129,7 @@ export default function ClientDashboard() {
       const entries = Object.entries(photos) as [AssessmentPhotoSide, NonNullable<AssessmentData['photos']>[AssessmentPhotoSide]][];
       const loaded = await Promise.all(entries.map(async ([side, photo]) => {
         if (!photo) return null;
-        const blob = await getBlob(ref(getStorage(), photo.storagePath));
+        const blob = await loadAssessmentPhoto(selectedRecord!.id, side, photo);
         const url = URL.createObjectURL(blob);
         if (cancelled) {
           URL.revokeObjectURL(url);

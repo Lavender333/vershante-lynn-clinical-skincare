@@ -48,7 +48,8 @@ service cloud.firestore {
       // Create: Publicly allowed if it has the core identity fields
       allow create: if isValidId(assessmentId) 
         && isValidAssessment(incoming())
-        && incoming().createdAt == request.time;
+        && incoming().createdAt == request.time
+        && (!('photos' in incoming()) || (isSignedIn() && incoming().userId == request.auth.uid));
 
       // Update: User can update their own slot, or admin can update anything
       allow update: if isAdmin() || (
@@ -59,6 +60,32 @@ service cloud.firestore {
       // Read/Delete: Admin only or Owner can read
       allow get, list: if isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid);
       allow delete: if isAdmin();
+
+      // Each photo is a separate bounded private document, created atomically with its assessment.
+      match /photos/{side} {
+        function parentPath() {
+          return /databases/$(database)/documents/assessments/$(assessmentId);
+        }
+        function isPhotoAdmin() {
+          return isAdmin() && request.auth.token.email_verified == true;
+        }
+        allow get: if isPhotoAdmin() || (
+          isSignedIn() && get(parentPath()).data.userId == request.auth.uid
+        );
+        allow create: if isSignedIn()
+          && side in ['front', 'left', 'right']
+          && !exists(parentPath())
+          && getAfter(parentPath()).data.userId == request.auth.uid
+          && getAfter(parentPath()).data.createdAt == request.time
+          && getAfter(parentPath()).data.photos[side].firestore == true
+          && incoming().keys().hasOnly(['image', 'createdAt'])
+          && incoming().image is bytes
+          && incoming().image.size() > 0
+          && incoming().image.size() <= 245760
+          && incoming().createdAt == request.time;
+        allow update, list: if false;
+        allow delete: if isAdmin();
+      }
     }
 
     // --- Settings Collection ---

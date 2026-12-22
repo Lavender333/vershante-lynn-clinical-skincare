@@ -70,6 +70,8 @@ import {
 } from '../lib/localJournal';
 import { format, startOfMonth, endOfMonth, eachDayOfInterval, isSameDay, addMonths, subMonths, isSameMonth } from 'date-fns';
 import BookingCalendar from './BookingCalendar';
+import AssessmentPhotoGallery from './AssessmentPhotoGallery';
+import { deleteAssessmentWithPhotos } from '../lib/assessmentPhotos';
 
 interface AssessmentRecord extends AssessmentData {
   id: string;
@@ -785,7 +787,8 @@ export default function AdminDashboard() {
       const event = events.find((item) => item.id === eventId)
         || records.find((record) => record.id === eventId && record.source === 'homepage-event');
       const storage = 'storage' in (event || {}) ? (event as EventPost).storage : 'assessments';
-      await deleteDoc(doc(db, storage === 'assessments' ? 'assessments' : 'events', eventId));
+      if (storage === 'assessments') await deleteAssessmentWithPhotos(eventId);
+      else await deleteDoc(doc(db, 'events', eventId));
       if (editingEventId === eventId) resetEventForm();
       toast.success('Event removed');
     } catch (error) {
@@ -814,7 +817,7 @@ export default function AdminDashboard() {
       });
 
       if (event.storage === 'assessments' && event.id) {
-        await deleteDoc(doc(db, 'assessments', event.id));
+        await deleteAssessmentWithPhotos(event.id);
       }
 
       toast.success('Event posted publicly to homepage');
@@ -855,7 +858,8 @@ export default function AdminDashboard() {
     if (!window.confirm('Delete this contact message?')) return;
 
     try {
-      await deleteDoc(doc(db, message.storage === 'assessments' ? 'assessments' : 'contactMessages', message.id));
+      if (message.storage === 'assessments') await deleteAssessmentWithPhotos(message.id);
+      else await deleteDoc(doc(db, 'contactMessages', message.id));
       toast.success('Message deleted');
     } catch (error) {
       console.error('Failed to delete message', error);
@@ -964,7 +968,7 @@ export default function AdminDashboard() {
 
   const deleteRecord = async (id: string) => {
     if (window.confirm("Are you sure you want to delete this clinical record?")) {
-      await deleteDoc(doc(db, 'assessments', id));
+      await deleteAssessmentWithPhotos(id);
       if (selectedRecord?.id === id) setSelectedRecord(null);
     }
   };
@@ -2412,6 +2416,8 @@ export default function AdminDashboard() {
                   <Lock size={20} />
                 </button>
               </div>
+
+              {selectedRecord.photos && <AssessmentPhotoGallery key={selectedRecord.id} assessmentId={selectedRecord.id} photos={selectedRecord.photos} />}
 
               <div className="grid md:grid-cols-2 gap-8 mb-12">
                 <div className="bg-brand-sand/10 p-6 rounded-3xl space-y-4">

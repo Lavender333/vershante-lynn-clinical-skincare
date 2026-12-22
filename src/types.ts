@@ -56,9 +56,7 @@ export interface BlogPost {
 
 export type AssessmentPhotoSide = 'front' | 'left' | 'right';
 
-export interface AssessmentPhoto {
-  storagePath: string;
-}
+export type AssessmentPhoto = { storagePath: string } | { firestore: true };
 
 export interface AssessmentData {
   id?: string; // Document ID (assigned by Firestore after creation)
