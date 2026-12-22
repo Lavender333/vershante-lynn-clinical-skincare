@@ -1,5 +1,5 @@
-import { Bytes, doc, getDoc, writeBatch } from 'firebase/firestore';
-import { getBlob, getStorage, ref } from 'firebase/storage';
+import { Bytes, deleteField, doc, getDoc, getDocFromServer, writeBatch } from 'firebase/firestore';
+import { deleteObject, getBlob, getStorage, ref } from 'firebase/storage';
 import { db } from './firebase';
 import type { AssessmentPhoto, AssessmentPhotoSide } from '../types';
 
@@ -75,6 +75,46 @@ export async function loadAssessmentPhoto(assessmentId: string, side: Assessment
     return getBlob(ref(getStorage(), photo.storagePath));
   }
   throw new Error('Photo unavailable.');
+}
+
+// Only photo documents and their side-specific metadata are removed. The assessment
+// record, medical history, consultation and all other fields remain unchanged.
+export async function deleteAssessmentPhotos(assessmentId: string, sides: AssessmentPhotoSide[]): Promise<void> {
+  const assessmentRef = doc(db, 'assessments', assessmentId);
+  const snapshot = await getDocFromServer(assessmentRef);
+  if (!snapshot.exists()) throw new Error('This assessment no longer exists.');
+  const assessment = snapshot.data();
+  const photos = (assessment.photos || {}) as Partial<Record<AssessmentPhotoSide, AssessmentPhoto>>;
+  const selected = PHOTO_SIDES.filter(side => sides.includes(side) && photos[side]);
+  if (!selected.length) return;
+
+  // Legacy Storage photos must actually be removed before their reference is cleared.
+  // Validate ownership and the original path shape rather than deleting an arbitrary path.
+  for (const side of selected) {
+    const photo = photos[side]!;
+    if ('storagePath' in photo) {
+      const parts = photo.storagePath.split('/');
+      if (parts.length !== 5 || parts[0] !== 'users' || parts[1] !== assessment.userId ||
+          parts[2] !== 'assessments' || !parts[3] || !parts[4].startsWith(side + '.') ||
+          !/^(jpg|jpeg|png|webp|heic|heif|avif)$/i.test(parts[4].slice(side.length + 1))) {
+        throw new Error('This older photo has an invalid storage reference. Contact support.');
+      }
+      try {
+        await deleteObject(ref(getStorage(), photo.storagePath));
+      } catch (error) {
+        if ((error as { code?: string })?.code !== 'storage/object-not-found') throw error;
+      }
+    }
+  }
+
+  const batch = writeBatch(db);
+  const updates: Record<string, ReturnType<typeof deleteField>> = {};
+  for (const side of selected) {
+    batch.delete(doc(assessmentRef, 'photos', side));
+    updates[`photos.${side}`] = deleteField();
+  }
+  batch.update(assessmentRef, updates);
+  await batch.commit();
 }
 
 export async function deleteAssessmentWithPhotos(assessmentId: string) {
