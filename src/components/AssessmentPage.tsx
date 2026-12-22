@@ -7,7 +7,8 @@ import BookingCalendar from '../components/BookingCalendar';
 import { AssessmentData, ConsultationSlot } from '../types';
 import { Sparkles, Calendar, FlaskConical, MessageSquare, CheckCircle2, Loader2, Brain, ChevronRight, ListChecks, ShoppingBag, LogIn, ArrowUpRight } from 'lucide-react';
 import { db, auth } from '../lib/firebase';
-import { collection, addDoc, serverTimestamp, updateDoc, doc } from 'firebase/firestore';
+import { collection, addDoc, serverTimestamp, updateDoc, doc, writeBatch } from 'firebase/firestore';
+import { PHOTO_SIDES, type PreparedAssessmentPhotos } from '../lib/assessmentPhotos';
 import { onAuthStateChanged, GoogleAuthProvider, signInWithPopup } from 'firebase/auth';
 import { cn } from '../lib/utils';
 import { generateClinicalInsights } from '../services/skinAnalysisService';
@@ -59,28 +60,41 @@ export default function AssessmentPage() {
     }
   }, [startsWithBooking, flowStep]);
 
-  const handleAssessmentComplete = async (assessmentData: AssessmentData) => {
+  const handleAssessmentComplete = async (assessmentData: AssessmentData, photos: PreparedAssessmentPhotos) => {
     setLoading(true);
     try {
-      // Run AI analysis before saving so clinicalInsights is stored with the record
-      const clinicalInsights = await generateClinicalInsights(assessmentData);
-      const enrichedData = { ...assessmentData, clinicalInsights };
-
-      const docRef = await addDoc(collection(db, 'assessments'), {
+      const ownerId = auth.currentUser?.uid || null;
+      const sides = PHOTO_SIDES.filter(side => !!photos[side]);
+      if (sides.length && !ownerId) throw new Error('Sign in before submitting photos.');
+      // Only the intake responses, not photo bytes or references, go to the analysis endpoint.
+      const { photos: _previousPhotos, ...intake } = assessmentData;
+      const clinicalInsights = await generateClinicalInsights(intake);
+      const photoRefs: NonNullable<AssessmentData['photos']> = {};
+      for (const side of sides) photoRefs[side] = { firestore: true };
+      const enrichedData: AssessmentData = {
+        ...intake,
+        clinicalInsights,
+        ...(sides.length ? { photos: photoRefs } : {})
+      };
+      if (sides.length && auth.currentUser?.uid !== ownerId) throw new Error('Sign in again to submit photos.');
+      const docRef = doc(collection(db, 'assessments'));
+      const batch = writeBatch(db);
+      batch.set(docRef, {
         ...enrichedData,
-        userId: user?.uid || null,
+        userId: ownerId,
         createdAt: serverTimestamp(),
         status: 'pending'
       });
+      for (const side of sides) {
+        batch.set(doc(docRef, 'photos', side), {
+          image: photos[side]!.image,
+          createdAt: serverTimestamp()
+        });
+      }
+      await batch.commit();
       setAssessmentId(docRef.id);
       setData(enrichedData);
       setFlowStep('booking');
-    } catch (error: any) {
-      console.error('Assessment submission error:', error);
-      const info = (() => { try { return JSON.parse(error.message); } catch { return null; } })();
-      toast.error('Submission Failed', {
-        description: info?.error || 'Unable to submit your assessment. Please try again.'
-      });
     } finally {
       setLoading(false);
     }
