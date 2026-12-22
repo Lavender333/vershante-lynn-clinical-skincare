@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { ChevronRight, ChevronLeft, Check, Sparkles, Brain, FlaskConical, Save, X } from 'lucide-react';
 import { cn } from '../lib/utils';
@@ -32,96 +32,6 @@ const STEP_MICROCOPY: Record<string, string> = {
   goals: 'Define outcomes clearly — clinical progress is strategic and measurable.',
   images: 'Natural light, no filters — visual documentation supports accurate analysis.',
   professional: 'Reserved for clinician synthesis and recommended clinical pathway.'
-};
-
-const SECTION_SUMMARIES: Record<string, string[]> = {
-  clientInfo: [
-    'Full Name',
-    'Preferred Name',
-    'Date of Birth',
-    'Phone Number',
-    'Email Address',
-    'Occupation',
-    'Emergency Contact Name + Phone Number',
-    'How did you hear about Vershanté Lynn Aesthetics?'
-  ],
-  concerns: [
-    'Hyperpigmentation / dark marks',
-    'Uneven skin tone',
-    'Sensitivity or irritation',
-    'Redness or inflammation',
-    'Breakouts or congestion',
-    'Texture or roughness',
-    'Dryness or dehydration',
-    'Fine lines or visible aging',
-    'Loss of firmness or glow',
-    'Scarring'
-  ],
-  history: [
-    'Have you worked with a skincare professional before?',
-    'What treatments or products have you tried previously?',
-    'Did anything help temporarily?',
-    'Did anything make your skin worse?',
-    'Describe any recurring cycles or changes you notice with your skin.'
-  ],
-  routine: [
-    'Morning Routine',
-    'Evening Routine',
-    'How long have you been using your current routine?',
-    'How often do you change products?',
-    'Do products commonly burn, sting, or cause irritation?'
-  ],
-  lifestyle: [
-    'Stress levels',
-    'Average sleep per night',
-    'Water intake',
-    'Supplements',
-    'Exercise habits',
-    'Lifestyle/environment factors'
-  ],
-  hormonal: [
-    'Hormonal imbalance',
-    'PCOS',
-    'Fibroids',
-    'Thyroid imbalance',
-    'Insulin resistance',
-    'Eczema/Psoriasis',
-    'Digestive concerns',
-    'Current medications'
-  ],
-  treatment: [
-    'Chemical peels',
-    'Microneedling',
-    'Laser treatments',
-    'Dermaplaning',
-    'LED therapy',
-    'Prescription skincare',
-    'Previous reactions to treatments'
-  ],
-  goals: [
-    'What would healthy skin look or feel like for you?',
-    'Top 3 skin goals',
-    'Commitment level',
-    'Openness to corrective care'
-  ],
-  images: [
-    'Front-facing bare skin photo',
-    'Left side profile',
-    'Right side profile',
-    'Natural lighting preferred',
-    'No filters or makeup'
-  ],
-  professional: [
-    'Primary Concerns',
-    'Observed Skin Behavior',
-    'Barrier Status',
-    'Inflammation Level',
-    'Pigment Classification',
-    'Possible Trigger Patterns',
-    'Recommended Treatment Pathway',
-    'Recommended Homecare',
-    'Professional Notes'
-  ]
 };
 
 const CONCERNS = [
@@ -179,10 +89,12 @@ const getPhotoContentType = (file: File) => {
   return PHOTO_CONTENT_TYPES[extension] || null;
 };
 
-export default function AssessmentForm({ onComplete }: {
+export default function AssessmentForm({ onComplete, onStepChange }: {
   onComplete: (data: AssessmentData) => void | Promise<void>;
+  onStepChange?: (step: number) => void;
 }) {
   const [currentStep, setCurrentStep] = useState(0);
+  const formRef = useRef<HTMLDivElement>(null);
   const [photoFiles, setPhotoFiles] = useState<Partial<Record<AssessmentPhotoSide, File>>>({});
   const [user, setUser] = useState(auth.currentUser);
   const [signInLoading, setSignInLoading] = useState(false);
@@ -283,7 +195,16 @@ export default function AssessmentForm({ onComplete }: {
   }, [formData, currentStep, hasRestored]);
 
   useEffect(() => {
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    if (hasRestored) onStepChange?.(currentStep);
+  }, [currentStep, hasRestored, onStepChange]);
+
+  useEffect(() => {
+    if (currentStep > 0) {
+      const frame = requestAnimationFrame(() => {
+        formRef.current?.scrollIntoView({ block: 'start', behavior: 'smooth' });
+      });
+      return () => cancelAnimationFrame(frame);
+    }
   }, [currentStep]);
 
   const handlePhotoChange = (side: AssessmentPhotoSide, file?: File) => {
@@ -413,7 +334,7 @@ export default function AssessmentForm({ onComplete }: {
   };
 
   return (
-    <div className="max-w-2xl mx-auto bg-white/80 backdrop-blur-sm p-4 sm:p-6 md:p-8 rounded-3xl shadow-xl border border-brand-sand relative overflow-hidden">
+    <div ref={formRef} className="scroll-mt-28 max-w-2xl mx-auto bg-white/80 backdrop-blur-sm p-4 sm:p-6 md:p-8 rounded-3xl shadow-xl border border-brand-sand relative overflow-hidden">
       <div className="absolute top-0 right-0 p-4 opacity-10">
         <FlaskConical size={120} />
       </div>
@@ -466,16 +387,6 @@ export default function AssessmentForm({ onComplete }: {
             <p className="text-[11px] italic text-brand-slate/60 mb-2">We don't guess. We assess. Your skin follows patterns.</p>
             <p className="text-sm text-brand-moss/60 mb-6">{STEP_MICROCOPY[STEPS[currentStep].id]}</p>
 
-            {SECTION_SUMMARIES[STEPS[currentStep].id] && (
-              <div className="mb-6 bg-brand-cream/50 p-4 rounded-xl border border-brand-sand text-sm text-brand-slate">
-                <p className="uppercase tracking-widest text-[10px] font-bold text-brand-moss mb-2">This section covers</p>
-                <ul className="list-disc list-inside space-y-1">
-                  {SECTION_SUMMARIES[STEPS[currentStep].id].map((item) => (
-                    <li key={item} className="text-[13px]">{item}</li>
-                  ))}
-                </ul>
-              </div>
-            )}
             {currentStep === 0 && (
               <div className="space-y-6">
                 <div className="space-y-2">
